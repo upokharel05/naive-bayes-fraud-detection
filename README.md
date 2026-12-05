@@ -22,17 +22,43 @@ Merchant category and binned transaction amount are duplicated to investigate ho
 
 Models are evaluated using precision, recall, F1-score, average precision, log loss, Brier score, and calibration curves.
 
+## Repository Structure
+
+- `ECS171_Final_Project.ipynb` - Data preprocessing, exploratory data analysis, model training, hyperparameter tuning, experiments, and evaluation.
+- `requirements.txt` - Required Python dependencies.
+- `demo/index.html` - Interactive fraud detection interface.
+- `demo/model.json` - Exported model data and experimental results.
+
 ## Setup
 
 Install the required dependencies:
 
-`pip install -r requirements.txt`
+```bash
+pip install -r requirements.txt
+```
 
 Open the Jupyter Notebook:
 
-`jupyter notebook`
+```bash
+jupyter notebook
+```
 
-Open `ProjectTest_revised.ipynb` and run all cells. The dataset will be downloaded automatically using KaggleHub.
+Open `ECS171_Final_Project.ipynb` and run all cells. The dataset will be downloaded automatically using KaggleHub.
+
+## Web-Based Demonstration
+
+The web demonstration allows users to enter transaction information, compare fraud predictions across the three models, and observe how feature duplication affects model performance and predicted probabilities.
+
+To run the demonstration locally, execute the following commands from the repository's root directory:
+
+```bash
+cd demo
+python -m http.server 8000
+```
+
+Open `http://localhost:8000` in a web browser.
+
+The demonstration uses exported model data and does not require retraining the models.
 
 ## Key Findings
 
@@ -47,3 +73,5 @@ Naive Bayes demonstrated greater sensitivity to redundant features than Logistic
 ## University
 
 University of California, Davis
+
+ECS 171 - Machine Learning
