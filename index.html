@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fraud Detection Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Layout: two working panels only. Scorer (inputs | three model results + NB breakdown),
+   then the dark-green duplication experiment. Single light theme by design. */
+:root {
+  color-scheme: light;
+  --bg: #f3f4ee;
+  --paper: #ffffff;
+  --sage: #e2e8da;
+  --ink: #13261b;
+  --ink-2: #4b5a50;
+  --ink-3: #7d887f;
+  --line: #d9ddd2;
+  --forest: #163b2a;
+  --forest-2: #1f4a36;
+  --forest-line: #2f5c47;
+  --lime: #c8f04f;
+  --leaf: #3d7a52;
+  --fraud: #b8402c;
+  --fraud-soft: #f8e4df;
+  --legit: #2c7a4b;
+  --legit-soft: #ddf0e2;
+  --m-nb: #5d8a14; --m-lr: #2463a6; --m-rf: #b5532a;
+  --m-nb-d: #c8f04f; --m-lr-d: #8cc8ff; --m-rf-d: #f4a483;
+  --body: "Manrope", "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 28px 24px 40px; display: grid; gap: 24px; }
+h2, h3 { margin: 0; letter-spacing: -0.02em; }
+h2 { font-size: 22px; font-weight: 800; }
+h3 { font-size: 16px; font-weight: 700; }
+:focus-visible { outline: 3px solid var(--leaf); outline-offset: 3px; }
+.lbl { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+.hint { font-size: 13px; color: var(--ink-3); }
+.hint b { color: var(--ink-2); }
+
+/* scorer */
+.scorer { display: grid; grid-template-columns: minmax(300px, 370px) 1fr; gap: 20px; align-items: start; }
+@media (max-width: 960px) { .scorer { grid-template-columns: 1fr; } }
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 22px; display: grid; gap: 16px; }
+.field { display: grid; gap: 7px; }
+select, input[type="number"] { font: 600 15px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; width: 100%; }
+.amount-row { display: grid; grid-template-columns: 120px 1fr; gap: 14px; align-items: center; }
+input[type="range"] { width: 100%; accent-color: var(--leaf); }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg button { flex: 1 1 auto; font: 600 14px var(--body); padding: 9px 12px; border-radius: 999px; cursor: pointer; background: var(--bg); color: var(--ink); border: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--forest); color: #fff; border-color: var(--forest); }
+.loaders { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 16px; }
+.loaders .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pill { font: 700 12px var(--body); letter-spacing: .05em; text-transform: uppercase; padding: 11px 8px; border-radius: 999px; cursor: pointer; background: transparent; color: var(--ink); border: 1.5px solid var(--ink-3); }
+.pill:hover { background: var(--sage); }
+.truth { font-size: 14px; padding: 11px 14px; border-radius: 12px; background: var(--sage); color: var(--ink-2); }
+.truth b { color: var(--ink); }
+
+.models { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+@media (max-width: 640px) { .models { grid-template-columns: 1fr; } }
+.mcard { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 20px; display: grid; gap: 12px; position: relative; overflow: hidden; }
+.mcard::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--c); }
+.mcard .p { font: 800 46px/1 var(--body); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.meter { height: 8px; border-radius: 4px; background: var(--sage); position: relative; }
+.meter i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; transition: width .4s; }
+.meter .t { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+.mfoot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.verdict { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; padding: 7px 12px; border-radius: 999px; white-space: nowrap; }
+.verdict::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.verdict.fraud { background: var(--fraud-soft); color: var(--fraud); }
+.verdict.legit { background: var(--legit-soft); color: var(--legit); }
+
+.ev-legend { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-3); padding: 0 104px 0 196px; }
+.ev-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.ev-row { display: grid; grid-template-columns: 184px 1fr 92px; gap: 12px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.ev-row:last-child { border-bottom: 0; }
+.ev-name { font-size: 14px; line-height: 1.3; }
+.ev-name b { display: block; }
+.ev-name span { font-size: 12.5px; color: var(--ink-3); }
+.ev-bar { position: relative; height: 22px; }
+.ev-bar .axis { position: absolute; left: 50%; top: -5px; bottom: -5px; width: 1px; background: var(--ink-3); }
+.ev-bar .b { position: absolute; top: 3px; height: 16px; transition: left .3s, width .3s; }
+.ev-bar .b.pos { background: var(--fraud); border-radius: 0 4px 4px 0; }
+.ev-bar .b.neg { background: var(--leaf); border-radius: 4px 0 0 4px; }
+.ev-val { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; }
+.ev-sum { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 14px; color: var(--ink-2); background: var(--bg); border-radius: 12px; padding: 11px 14px; }
+.ev-sum span:nth-child(even) { text-align: right; color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .ev-row { grid-template-columns: 1fr 70px; } .ev-row .ev-bar { grid-column: 1 / -1; grid-row: 2; } .ev-legend { padding: 0; } }
+
+/* experiment */
+.dark { background: var(--forest); color: #eef3ea; border-radius: 24px; padding: 28px; display: grid; gap: 22px; }
+.dark .lbl { color: #b9c9bd; display: block; margin-bottom: 8px; }
+.dark .muted { color: #9fb3a5; font-size: 13px; }
+.exp-controls { display: flex; flex-wrap: wrap; gap: 18px 36px; align-items: end; }
+.dseg { display: flex; gap: 6px; flex-wrap: wrap; }
+.dseg button { font: 700 14px var(--body); padding: 10px 18px; border-radius: 999px; cursor: pointer; background: transparent; color: #eef3ea; border: 1.5px solid var(--forest-line); }
+.dseg button[aria-pressed="true"] { background: var(--lime); color: var(--ink); border-color: var(--lime); }
+.exp-grid { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 20px; }
+@media (max-width: 960px) { .exp-grid { grid-template-columns: 1fr; } }
+.dcard { background: var(--forest-2); border: 1px solid var(--forest-line); border-radius: 18px; padding: 20px; display: grid; gap: 14px; align-content: start; }
+.cmp { display: grid; gap: 14px; }
+.cmp-model { display: grid; gap: 6px; }
+.cmp-model .name { display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; }
+.cmp-model .name span:last-child { font-variant-numeric: tabular-nums; }
+.cmp-bars { display: grid; gap: 4px; }
+.cmp-track { position: relative; height: 10px; background: rgba(255,255,255,.08); border-radius: 5px; }
+.cmp-track i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; transition: width .4s; }
+.cmp-track .t { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #eef3ea; }
+.cmp-track.base i { opacity: .4; }
+.flip { font-size: 14px; padding: 11px 14px; border-radius: 12px; background: var(--lime); color: var(--ink); font-weight: 700; }
+.flip[hidden] { display: none; }
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 700px) { .charts { grid-template-columns: 1fr; } }
+.chart-box { position: relative; }
+.chart-box h4 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+.chart-box h4 span { font-weight: 500; color: #9fb3a5; }
+.dark svg text { font-family: var(--body); font-size: 11px; fill: #9fb3a5; }
+.legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; font-weight: 600; }
+.legend span::before { content: ""; display: inline-block; width: 16px; height: 3px; border-radius: 2px; background: var(--c); margin-right: 8px; vertical-align: 4px; }
+table.mt { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+table.mt th, table.mt td { padding: 9px 8px; text-align: right; border-bottom: 1px solid var(--forest-line); }
+table.mt th:first-child, table.mt td:first-child { text-align: left; }
+table.mt th { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #9fb3a5; }
+table.mt td small { display: block; font-size: 11.5px; font-weight: 600; }
+.up { color: #9fe0b2; } .down { color: #ffab9a; } .flat { color: #7f9786; }
+.tbl-wrap { overflow-x: auto; }
+.tip { position: absolute; pointer-events: none; background: var(--paper); color: var(--ink); border-radius: 10px; padding: 9px 11px; font-size: 13px; box-shadow: 0 10px 24px rgba(0,0,0,.25); display: none; min-width: 170px; z-index: 5; }
+.tip .r { display: flex; justify-content: space-between; gap: 14px; }
+.loading { padding: 120px 0; text-align: center; color: var(--ink-3); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main class="wrap" id="app"><div class="loading">Loading the trained models…</div></main>
+
+<template id="main-tpl">
+  <section class="scorer" aria-label="Score a transaction">
+    <div class="card">
+      <h2>Transaction</h2>
+      <div class="field"><label class="lbl" for="category">Merchant category</label><select id="category"></select><div class="hint" id="cat-hint"></div></div>
+      <div class="field"><label class="lbl" for="amount">Amount</label>
+        <div class="amount-row"><input type="number" id="amount" min="0" max="9000" step="0.01"><input type="range" id="amount-slider" min="0" max="1000" step="1" aria-label="Amount slider (log scale)"></div>
+        <div class="hint" id="amt-hint"></div></div>
+      <div class="field"><label class="lbl" for="age">Customer age group</label><select id="age"></select></div>
+      <div class="field"><span class="lbl" id="g-lbl">Gender</span><div class="seg" id="gender" role="group" aria-labelledby="g-lbl"></div></div>
+      <div class="loaders">
+        <span class="lbl">Load a real test-set transaction</span>
+        <div class="row">
+          <button class="pill" id="load-fraud" type="button">Fraud</button>
+          <button class="pill" id="load-legit" type="button">Legitimate</button>
+          <button class="pill" id="load-miss" type="button">NB mistake</button>
+        </div>
+        <div class="truth" id="truth" hidden></div>
+      </div>
+    </div>
+    <div style="display:grid;gap:14px">
+      <div class="models" id="models"></div>
+      <div class="card">
+        <h3>Why Naive Bayes decided</h3>
+        <div class="ev-legend"><span><i style="background:var(--leaf)"></i>toward legitimate</span><span><i style="background:var(--fraud)"></i>toward fraud</span></div>
+        <div id="ev-rows"></div>
+        <div class="ev-sum">
+          <span>Starting point (1.2% of payments are fraud)</span><span id="s-prior"></span>
+          <span>+ evidence from the four features</span><span id="s-ev"></span>
+          <span><b>= fraud probability</b></span><span id="s-post"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="dark" aria-labelledby="exp-h">
+    <h2 id="exp-h">Duplicate a feature</h2>
+    <div class="exp-controls">
+      <div><span class="lbl" id="df-lbl">Feature to copy</span><div class="dseg" id="dup-feature" role="group" aria-labelledby="df-lbl"></div></div>
+      <div><span class="lbl" id="dc-lbl">Extra copies</span><div class="dseg" id="dup-copies" role="group" aria-labelledby="dc-lbl"></div></div>
+    </div>
+    <div class="exp-grid">
+      <div class="dcard">
+        <h3>This transaction</h3>
+        <div class="muted">Faint bar: without copies. Solid bar: with copies.</div>
+        <div class="cmp" id="cmp"></div>
+        <div class="flip" id="flip" hidden></div>
+      </div>
+      <div class="dcard">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px">
+          <h3 id="test-title">Test set</h3>
+          <div class="legend"><span style="--c:var(--m-nb-d)">Naive Bayes</span><span style="--c:var(--m-lr-d)">Logistic Regression</span><span style="--c:var(--m-rf-d)">Random Forest</span></div>
+        </div>
+        <div class="charts">
+          <div class="chart-box"><h4>F1 <span>· higher is better</span></h4><svg id="c-f1" width="100%" height="200" role="img" aria-label="F1 by number of copies"></svg><div class="tip"></div></div>
+          <div class="chart-box"><h4>Log loss <span>· lower is better</span></h4><svg id="c-ll" width="100%" height="200" role="img" aria-label="Log loss by number of copies"></svg><div class="tip"></div></div>
+        </div>
+        <div class="tbl-wrap"><table class="mt" id="mt"></table></div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<script>
+const AGE = {"0":"18 and under","1":"19–25","2":"26–35","3":"36–45","4":"46–55","5":"56–65","6":"Over 65","U":"Unknown"};
+const GENDER = {"F":"Female","M":"Male","E":"Enterprise","U":"Unknown"};
+const CAT = {es_barsandrestaurants:"Bars & restaurants",es_contents:"Digital content",es_fashion:"Fashion",es_food:"Food",es_health:"Health",es_home:"Home",es_hotelservices:"Hotel services",es_hyper:"Hypermarket",es_leisure:"Leisure",es_otherservices:"Other services",es_sportsandtoys:"Sports & toys",es_tech:"Tech",es_transportation:"Transportation",es_travel:"Travel",es_wellnessandbeauty:"Wellness & beauty"};
+const FEAT = {age:"Age group", gender:"Gender", category:"Category", amount_bin:"Amount"};
+const MODELS = [
+  {id:"nb", name:"Naive Bayes", short:"NB", c:"var(--m-nb)", cd:"var(--m-nb-d)"},
+  {id:"lr", name:"Logistic Regression", short:"LR", c:"var(--m-lr)", cd:"var(--m-lr-d)"},
+  {id:"rf", name:"Random Forest", short:"RF", c:"var(--m-rf)", cd:"var(--m-rf-d)"},
+];
+const COPIES = [0, 1, 2, 4, 8];
+const $ = id => document.getElementById(id);
+const sig = z => 1 / (1 + Math.exp(-z));
+const fmtP = p => p >= 0.9999 ? ">99.99%" : p < 0.0001 ? "<0.01%" : (p >= 0.995 || p < 0.01 ? (p*100).toFixed(2) : (p*100).toFixed(1)) + "%";
+const fmtE = x => x.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const state = { age:"2", gender:"M", category:"es_sportsandtoys", amount:312.40, truth:null, dupFeat:"category", copies:0 };
+let M;
+
+fetch("model.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(m => { M = m; init(); })
+  .catch(e => { $("app").innerHTML = `<div class="loading">The model file could not be loaded (${e.message}). Reload the page to try again.</div>`; });
+
+function amountBin(x) { const E = M.amount_edges; let b = 0; for (let i = 1; i < E.length - 1; i++) if (E[i] < x) b++; return b; }
+function idx(f, v) { return f === "amount_bin" ? amountBin(v) : M.categories[f].indexOf(v); }
+const cfgKey = (f, k) => k === 0 ? "base" : `${f}:${k}`;
+function nbScore(tx, dupFeat = null, k = 0) {
+  const prior = M.class_log_prior[1] - M.class_log_prior[0];
+  const parts = M.features.map((f, i) => {
+    const code = f === "amount_bin" ? amountBin(tx.amount) : idx(f, tx[f]) + 1;
+    return { f, r: M.feature_log_prob[i][1][code] - M.feature_log_prob[i][0][code], mult: 1 + (f === dupFeat ? k : 0) };
+  });
+  const ev = parts.reduce((s, p) => s + p.r * p.mult, 0);
+  return { prior, parts, ev, p: sig(prior + ev) };
+}
+function tableP(model, tx, key) {
+  const [, g, c] = M.sizes;
+  const i = ((idx("age", tx.age) * g + idx("gender", tx.gender)) * c + idx("category", tx.category)) * 10 + amountBin(tx.amount);
+  return M.tables[model][key][i];
+}
+const prob = (model, tx, f = null, k = 0) => model === "nb" ? nbScore(tx, f, k).p : tableP(model, tx, cfgKey(f, k));
+
+function init() {
+  $("app").innerHTML = ""; $("app").append($("main-tpl").content.cloneNode(true));
+  const catSel = $("category");
+  Object.entries(M.cat_stats).sort((a, b) => b[1].rate - a[1].rate).forEach(([k, s]) => {
+    const o = document.createElement("option"); o.value = k;
+    o.textContent = `${CAT[k] || k}  ·  ${(s.rate*100).toFixed(s.rate > 0 && s.rate < .01 ? 2 : 1)}% fraud`; catSel.append(o);
+  });
+  M.categories.age.forEach(a => { const o = document.createElement("option"); o.value = a; o.textContent = AGE[a] || a; $("age").append(o); });
+  const seg = (el, items, get, set) => {
+    items.forEach(([v, label]) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.dataset.v = v; b.addEventListener("click", () => set(v)); el.append(b); });
+    return () => el.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === String(get()))));
+  };
+  window.syncG = seg($("gender"), M.categories.gender.map(g => [g, GENDER[g] || g]), () => state.gender, v => { state.gender = v; manual(); });
+  window.syncF = seg($("dup-feature"), [["category", "Category"], ["amount_bin", "Amount"]], () => state.dupFeat, v => { state.dupFeat = v; render(); });
+  window.syncC = seg($("dup-copies"), COPIES.map(k => [String(k), k ? `+${k}` : "None"]), () => state.copies, v => { state.copies = +v; render(); });
+
+  const LMIN = Math.log(0.5), LMAX = Math.log(9000);
+  window.toS = x => Math.round((Math.log(Math.max(x, .5)) - LMIN) / (LMAX - LMIN) * 1000);
+  const fromS = s => Math.exp(LMIN + s / 1000 * (LMAX - LMIN));
+  catSel.addEventListener("change", () => { state.category = catSel.value; manual(); });
+  $("age").addEventListener("change", e => { state.age = e.target.value; manual(); });
+  $("amount").addEventListener("input", e => { const v = parseFloat(e.target.value); if (!isNaN(v) && v >= 0) { state.amount = v; manual(true); } });
+  $("amount-slider").addEventListener("input", e => { const v = fromS(+e.target.value); state.amount = v < 10 ? Math.round(v*100)/100 : Math.round(v); manual(); });
+
+  const T = M.thresholds.nb, S = M.samples;
+  const wrong = s => (nbScore(s).p >= T ? 1 : 0) !== s.fraud;
+  const pools = { fraud: S.filter(s => s.fraud && !wrong(s)), legit: S.filter(s => !s.fraud && !wrong(s)), miss: S.filter(wrong) };
+  const last = {};
+  const load = kind => { const P = pools[kind]; let s; do { s = P[Math.floor(Math.random()*P.length)]; } while (P.length > 1 && s === last[kind]); last[kind] = s;
+    Object.assign(state, { age: s.age, gender: s.gender, category: s.category, amount: s.amount, truth: s.fraud }); render(); };
+  $("load-fraud").addEventListener("click", () => load("fraud"));
+  $("load-legit").addEventListener("click", () => load("legit"));
+  $("load-miss").addEventListener("click", () => load("miss"));
+  render();
+  window.addEventListener("resize", renderCharts);
+}
+function manual(fromNumber) { state.truth = null; render(fromNumber); }
+
+function valueText(f) {
+  if (f === "category") return CAT[state.category];
+  if (f === "age") return AGE[state.age];
+  if (f === "gender") return GENDER[state.gender];
+  const E = M.amount_edges, b = amountBin(state.amount), lo = b === 0 ? 0 : E[b], hi = E[b+1];
+  return b === 9 ? `top 10% (over ${fmtE(lo)})` : `bin ${b+1}/10 (${fmtE(lo)}–${fmtE(hi)})`;
+}
+function fmtLR(r) { const lr = Math.exp(r); const f = x => x >= 100 ? Math.round(x).toLocaleString() : x.toFixed(x >= 10 ? 0 : 1); return lr >= 1 ? "×" + f(lr) : "÷" + f(1/lr); }
+
+function render(fromNumber) {
+  $("category").value = state.category; $("age").value = state.age; syncG(); syncF(); syncC();
+  if (!fromNumber) $("amount").value = state.amount.toFixed(2);
+  $("amount-slider").value = toS(state.amount);
+  const cs = M.cat_stats[state.category];
+  $("cat-hint").innerHTML = `<b>${(cs.rate*100).toFixed(cs.rate > 0 && cs.rate < .01 ? 2 : 1)}%</b> of ${cs.n.toLocaleString()} training payments were fraud`;
+  $("amt-hint").innerHTML = `Amount bin <b>${amountBin(state.amount) + 1} of 10</b>`;
+
+  const res = MODELS.map(m => { const p = prob(m.id, state); return { ...m, p, thr: M.thresholds[m.id], fraud: p >= M.thresholds[m.id] }; });
+  $("models").innerHTML = res.map(r => `<div class="mcard" style="--c:${r.c}"><h3>${r.name}</h3>
+    <div class="p" style="color:${r.fraud ? "var(--fraud)" : "var(--ink)"}">${fmtP(r.p)}</div>
+    <div class="meter"><i style="width:${r.p*100}%;background:${r.fraud ? "var(--fraud)" : "var(--legit)"}"></i><span class="t" style="left:calc(${r.thr*100}% - 1px)"></span></div>
+    <div class="mfoot">${r.fraud ? `<span class="verdict fraud">Fraud</span>` : `<span class="verdict legit">Legitimate</span>`}<span class="hint">threshold ${(r.thr*100).toFixed(1)}%</span></div></div>`).join("");
+
+  const t = $("truth");
+  t.hidden = state.truth === null;
+  if (state.truth !== null) {
+    const right = res.filter(r => (r.fraud ? 1 : 0) === state.truth).map(r => r.short);
+    const wrongM = MODELS.filter(m => !right.includes(m.short)).map(m => m.short);
+    t.innerHTML = `Actually <b>${state.truth ? "fraud" : "legitimate"}</b>. ` + (wrongM.length === 0 ? "All three correct." : right.length === 0 ? "<b>All three wrong.</b>" : `Wrong: <b>${wrongM.join(", ")}</b>.`);
+  }
+
+  const s = nbScore(state), SC = 10;
+  $("ev-rows").innerHTML = s.parts.map(p => {
+    const w = Math.min(Math.abs(p.r), SC) * 50 / SC, pos = p.r >= 0;
+    return `<div class="ev-row"><div class="ev-name"><b>${FEAT[p.f]}</b><span>${valueText(p.f)}</span></div>
+      <div class="ev-bar"><div class="b ${pos ? "pos" : "neg"}" style="left:${pos ? 50 : 50 - w}%;width:${w}%"></div><div class="axis"></div></div>
+      <div class="ev-val">${fmtLR(p.r)}</div></div>`;
+  }).join("");
+  $("s-prior").textContent = s.prior.toFixed(2);
+  $("s-ev").textContent = (s.ev >= 0 ? "+" : "") + s.ev.toFixed(2);
+  $("s-post").textContent = fmtP(s.p);
+
+  const f = state.dupFeat, k = state.copies;
+  const cmp = MODELS.map(m => { const b = prob(m.id, state), d = prob(m.id, state, f, k), thr = M.thresholds[m.id]; return { ...m, b, d, thr, flip: (b >= thr) !== (d >= thr) }; });
+  $("cmp").innerHTML = cmp.map(r => `<div class="cmp-model"><div class="name"><span>${r.name}</span><span>${fmtP(r.b)}${k ? " → " + fmtP(r.d) : ""}</span></div>
+    <div class="cmp-bars"><div class="cmp-track base"><i style="width:${r.b*100}%;background:${r.cd}"></i><span class="t" style="left:calc(${r.thr*100}% - 1px)"></span></div>
+    <div class="cmp-track"><i style="width:${r.d*100}%;background:${r.cd}"></i><span class="t" style="left:calc(${r.thr*100}% - 1px)"></span></div></div></div>`).join("");
+  const flips = cmp.filter(r => r.flip);
+  $("flip").hidden = !flips.length;
+  $("flip").textContent = `Decision flipped: ${flips.map(r => r.name).join(", ")}`;
+  renderCharts(); renderTable();
+}
+
+const met = (m, f, k) => M.metrics[`${m}|${cfgKey(f, k)}`];
+function lineChart(svg, { metric, yMax, yTicks, fmt }) {
+  const W = svg.clientWidth || 400, H = +svg.getAttribute("height"), P = { l: 36, r: 34, t: 10, b: 28 };
+  const xs = k => P.l + COPIES.indexOf(k) / (COPIES.length - 1) * (W - P.l - P.r);
+  const y = v => P.t + (1 - Math.min(v, yMax) / yMax) * (H - P.t - P.b);
+  let s = "";
+  yTicks.forEach(g => s += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(g)}" y2="${y(g)}" stroke="rgba(255,255,255,.09)"/><text x="${P.l - 8}" y="${y(g) + 4}" text-anchor="end">${fmt(g)}</text>`);
+  COPIES.forEach(k => s += `<text x="${xs(k)}" y="${H - P.b + 18}" text-anchor="middle">${k ? "+" + k : "0"}</text>`);
+  s += `<line x1="${xs(state.copies)}" x2="${xs(state.copies)}" y1="${P.t}" y2="${H - P.b}" stroke="rgba(255,255,255,.35)" stroke-dasharray="3 3"/>`;
+  const ends = [];
+  MODELS.forEach(m => {
+    const pts = COPIES.map(k => [xs(k), y(met(m.id, state.dupFeat, k)[metric])]);
+    s += `<polyline fill="none" stroke="${m.cd}" stroke-width="2.25" stroke-linejoin="round" points="${pts.map(p => p.join(",")).join(" ")}"/>`;
+    const [cx, cy] = pts[COPIES.indexOf(state.copies)];
+    s += `<circle cx="${cx}" cy="${cy}" r="5" fill="${m.cd}" stroke="#1f4a36" stroke-width="2"/>`;
+    ends.push({ y: pts[pts.length - 1][1], m });
+  });
+  ends.forEach(e => e.y = Math.max(e.y, P.t + 8));
+  ends.sort((a, b) => a.y - b.y); for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i-1].y < 12) ends[i].y = ends[i-1].y + 12;
+  const over = ends[ends.length - 1].y - (H - P.b - 6); if (over > 0) ends.forEach(e => e.y -= over);
+  ends.forEach(e => s += `<text x="${W - P.r + 6}" y="${e.y + 4}" style="fill:${e.m.cd};font-weight:700">${e.m.short}</text>`);
+  s += `<rect x="${P.l}" y="${P.t}" width="${W - P.l - P.r}" height="${H - P.t - P.b}" fill="transparent" class="hit" style="cursor:pointer"/>`;
+  svg.innerHTML = s;
+  const tip = svg.parentElement.querySelector(".tip"), hit = svg.querySelector(".hit");
+  const kAt = ev => { const rc = svg.getBoundingClientRect(); const i = Math.round((ev.clientX - rc.left - P.l) / (W - P.l - P.r) * (COPIES.length - 1)); return COPIES[Math.max(0, Math.min(COPIES.length - 1, i))]; };
+  hit.addEventListener("mousemove", ev => {
+    const k = kAt(ev); tip.style.display = "block";
+    tip.innerHTML = `<div style="font-weight:700;margin-bottom:4px">${k ? `+${k} copies` : "No copies"}</div>` + MODELS.map(m => `<div class="r"><span>${m.name}</span><b>${met(m.id, state.dupFeat, k)[metric].toFixed(3)}</b></div>`).join("");
+    const x = xs(k) + 12; tip.style.left = (x + 190 > W ? xs(k) - 196 : x) + "px"; tip.style.top = "36px";
+  });
+  hit.addEventListener("mouseleave", () => tip.style.display = "none");
+  hit.addEventListener("click", ev => { state.copies = kAt(ev); render(); });
+}
+function renderCharts() {
+  lineChart($("c-f1"), { metric: "f1", yMax: 0.6, yTicks: [0, .2, .4, .6], fmt: v => v.toFixed(1) });
+  const llMax = state.dupFeat === "amount_bin" ? 1.4 : 1.0;
+  lineChart($("c-ll"), { metric: "logloss", yMax: llMax, yTicks: llMax > 1 ? [0, .4, .8, 1.2] : [0, .25, .5, .75, 1], fmt: v => v.toFixed(2) });
+}
+function renderTable() {
+  const f = state.dupFeat, k = state.copies;
+  $("test-title").textContent = k ? `Test set · ${FEAT[f].toLowerCase()} +${k}` : `Test set · no copies`;
+  const cols = [["Precision", "precision", 1], ["Recall", "recall", 1], ["F1", "f1", 1], ["Log loss", "logloss", -1]];
+  const cell = (m, key, dir) => {
+    const v = met(m, f, k)[key], d = v - met(m, f, 0)[key];
+    const cls = Math.abs(d) < 0.005 ? "flat" : (d * dir > 0 ? "up" : "down");
+    return `<td>${v.toFixed(3)}${k ? `<small class="${cls}">${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(3)}</small>` : ""}</td>`;
+  };
+  $("mt").innerHTML = `<thead><tr><th>Model</th>${cols.map(c => `<th>${c[0]}</th>`).join("")}</tr></thead><tbody>` +
+    MODELS.map(m => `<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${m.cd};margin-right:8px"></span>${m.name}</td>${cols.map(c => cell(m.id, c[1], c[2])).join("")}</tr>`).join("") + "</tbody>";
+}
+</script>
+</body>
+</html>
